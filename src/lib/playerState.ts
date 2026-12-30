@@ -4,11 +4,13 @@ export type SavedPlayerState = {
   volume: number;
   muted: boolean;
   currentTime: number;
+  shuffle: boolean;
+  repeatMode: 'off' | 'all' | 'one';
 };
 
 const STORAGE_KEY = 'noda-player-state-v1';
 const DEFAULT_STATE: SavedPlayerState = {
-  currentTrackId: null, queueIds: [], volume: 0.82, muted: false, currentTime: 0,
+  currentTrackId: null, queueIds: [], volume: 0.82, muted: false, currentTime: 0, shuffle: false, repeatMode: 'off',
 };
 
 export function loadPlayerState(): SavedPlayerState {
@@ -22,6 +24,8 @@ export function loadPlayerState(): SavedPlayerState {
       volume: typeof value.volume === 'number' && Number.isFinite(value.volume) ? Math.min(1, Math.max(0, value.volume)) : DEFAULT_STATE.volume,
       muted: value.muted === true,
       currentTime: typeof value.currentTime === 'number' && Number.isFinite(value.currentTime) ? Math.max(0, value.currentTime) : 0,
+      shuffle: value.shuffle === true,
+      repeatMode: value.repeatMode === 'all' || value.repeatMode === 'one' ? value.repeatMode : 'off',
     };
   } catch { return DEFAULT_STATE; }
 }
