@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines, Captions, Check, ChevronDown, ChevronLeft, Disc3, Heart, Home, Library,
   ListMusic, LoaderCircle, Music2, Pause, Pencil, Play, Plus, Save, Trash2,
-  Search, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X,
+  Repeat, Search, Shuffle, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { formatDuration, formatSize, getTracks, removeTrack, saveTracks, updateTrack, type MusicTrack } from './lib/library';
 import { findActiveLyric, parseLrc } from './lib/lyrics';
 import { loadPlayerState, savePlayerState } from './lib/playerState';
+import { getNextTrackId, type RepeatMode } from './lib/playback';
 
 type Page = 'home' | 'discover' | 'library';
 
@@ -26,6 +27,9 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [queue, setQueue] = useState<string[]>(savedPlayerState.queueIds);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [shuffle, setShuffle] = useState(savedPlayerState.shuffle);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>(savedPlayerState.repeatMode);
+  const [sortMode, setSortMode] = useState<'newest' | 'oldest' | 'title' | 'artist'>('newest');
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -71,7 +75,7 @@ export default function App() {
   }, [muted, volume]);
   useEffect(() => {
     savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime });
-  }, [currentId, queue, volume, muted]);
+  }, [currentId, queue, volume, muted, shuffle, repeatMode]);
   useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(''), 3400);
@@ -97,7 +101,7 @@ export default function App() {
     ];
     actions.forEach(([action, handler]) => { try { mediaSession.setActionHandler(action, handler); } catch { /* Unsupported action on this device. */ } });
     return () => actions.forEach(([action]) => { try { mediaSession.setActionHandler(action, null); } catch { /* Ignore unsupported actions. */ } });
-  }, [currentTrack?.id, queue, tracks]);
+  }, [currentTrack?.id, queue, tracks, shuffle, repeatMode]);
   useEffect(() => {
     if (activeLyricIndex < 0 || !lyricsOpen) return;
     const active = lyricsPanelRef.current?.querySelector('[data-active="true"]');
@@ -107,9 +111,14 @@ export default function App() {
   const visibleTracks = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase('tr');
     const base = page === 'library' ? tracks : page === 'discover' ? tracks.filter((track) => track.favorite) : tracks;
-    if (!normalized) return base;
-    return base.filter((track) => `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase('tr').includes(normalized));
-  }, [tracks, page, query]);
+    const filtered = normalized ? base.filter((track) => `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase('tr').includes(normalized)) : base;
+    return [...filtered].sort((a, b) => {
+      if (sortMode === 'oldest') return a.addedAt - b.addedAt;
+      if (sortMode === 'title') return a.title.localeCompare(b.title, 'tr');
+      if (sortMode === 'artist') return a.artist.localeCompare(b.artist, 'tr') || a.title.localeCompare(b.title, 'tr');
+      return b.addedAt - a.addedAt;
+    });
+  }, [tracks, page, query, sortMode]);
 
   const playTrack = useCallback((id: string, list = tracks.map((track) => track.id)) => {
     setQueue(list);
@@ -132,13 +141,19 @@ export default function App() {
     else { audio.pause(); setPlaying(false); }
   };
 
-  const stepTrack = (direction: -1 | 1) => {
+  const stepTrack = (direction: -1 | 1, completed = false) => {
     const list = (queue.length ? queue : tracks.map((track) => track.id)).filter((id) => tracks.some((track) => track.id === id));
-    if (!list.length) return;
-    const index = Math.max(0, list.indexOf(currentId ?? ''));
-    const next = (index + direction + list.length) % list.length;
-    playTrack(list[next], list);
+    const nextId = getNextTrackId(list, currentId, direction, { shuffle, repeatMode }, Math.random, completed);
+    if (!nextId) { setPlaying(false); return; }
+    if (nextId === currentId && completed && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      void audioRef.current.play().catch(() => setPlaying(false));
+      return;
+    }
+    playTrack(nextId, list);
   };
+
+  const cycleRepeatMode = () => setRepeatMode((mode) => mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off');
 
   const importFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList?.length) return;
@@ -192,7 +207,8 @@ export default function App() {
     if (!window.confirm(`“${track.title}” kitaplıktan silinsin mi?`)) return;
     try {
       await removeTrack(track.id);
-      if (currentId === track.id) { setCurrentId(null); setPlaying(false); }
+      setQueue((ids) => ids.filter((id) => id !== track.id));
+      if (currentId === track.id) { audioRef.current?.pause(); setCurrentId(null); setPlaying(false); setCurrentTime(0); setDuration(0); }
       setTracks((items) => items.filter((item) => item.id !== track.id));
       setNotice('Parça kitaplıktan kaldırıldı.');
     } catch { setNotice('Parça silinemedi.'); }
@@ -280,7 +296,7 @@ export default function App() {
 
           {page === 'discover' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> SENİN SEÇİMLERİN</div><div className="section-heading page-heading"><div><h1>Favorilerin<span className="brand-dot">.</span></h1><p>Kalbine yakın parçalar, tek yerde.</p></div><div className="heading-count">{tracks.filter((track) => track.favorite).length} PARÇA</div></div><TrackList tracks={visibleTracks.filter((track) => track.favorite)} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => setPage('library')} emptyLabel="Kitaplığı aç" /></section>}
 
-          {page === 'library' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> KOLEKSİYONUN</div><div className="section-heading page-heading"><div><h1>Kitaplığım<span className="brand-dot">.</span></h1><p>Eklediğin tüm sesler, çevrimdışı da elinin altında.</p></div><button className="import-button" onClick={() => fileInputRef.current?.click()}><Plus size={17} /><span>İçe aktar</span></button></div><div className="library-summary"><div><strong>{tracks.length.toString().padStart(2, '0')}</strong><span>TOPLAM PARÇA</span></div><div><strong>{tracks.filter((track) => track.favorite).length.toString().padStart(2, '0')}</strong><span>FAVORİ</span></div><div><strong>{formatSize(tracks.reduce((sum, track) => sum + track.size, 0))}</strong><span>SAKLANAN</span></div></div><TrackList tracks={visibleTracks} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} /></section>}
+          {page === 'library' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> KOLEKSİYONUN</div><div className="section-heading page-heading"><div><h1>Kitaplığım<span className="brand-dot">.</span></h1><p>Eklediğin tüm sesler, çevrimdışı da elinin altında.</p></div><button className="import-button" onClick={() => fileInputRef.current?.click()}><Plus size={17} /><span>İçe aktar</span></button></div><div className="library-summary"><div><strong>{tracks.length.toString().padStart(2, '0')}</strong><span>TOPLAM PARÇA</span></div><div><strong>{tracks.filter((track) => track.favorite).length.toString().padStart(2, '0')}</strong><span>FAVORİ</span></div><div><strong>{formatSize(tracks.reduce((sum, track) => sum + track.size, 0))}</strong><span>SAKLANAN</span></div></div><div className="library-tools"><label>Şuna göre sırala<select value={sortMode} onChange={(event) => setSortMode(event.target.value as typeof sortMode)}><option value="newest">En yeni eklenen</option><option value="oldest">En eski eklenen</option><option value="title">Parça adı</option><option value="artist">Sanatçı</option></select></label><button className="subtle-link shuffle-library" onClick={() => { const ids = visibleTracks.map((track) => track.id); if (!ids.length) return; setShuffle(true); playTrack(ids[Math.floor(Math.random() * ids.length)], ids); }}> <Shuffle size={15} /> Karışık çal</button></div><TrackList tracks={visibleTracks} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} /></section>}
         </div>
       </main>
 
@@ -296,7 +312,7 @@ export default function App() {
           <div className="play-controls"><button className="control-button secondary" onClick={() => stepTrack(-1)} aria-label="Önceki parça"><SkipBack size={17} fill="currentColor" /></button><button className="play-main" onClick={togglePlayback} aria-label={playing ? 'Duraklat' : 'Oynat'}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="control-button secondary" onClick={() => stepTrack(1)} aria-label="Sonraki parça"><SkipForward size={17} fill="currentColor" /></button></div>
           <div className="timeline"><span>{formatDuration(currentTime)}</span><input type="range" min="0" max={duration || 1} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={(event) => { if (audioRef.current) audioRef.current.currentTime = Number(event.target.value); }} aria-label="Parça konumu" /><span>{formatDuration(duration)}</span></div>
         </div>
-        <div className="player-extra"><button className={`control-button ${lyricsOpen ? 'selected' : ''}`} onClick={() => setLyricsOpen((open) => !open)} aria-label="Şarkı sözleri"><Captions size={18} /></button><button className={`control-button ${queueOpen ? 'selected' : ''}`} onClick={() => setQueueOpen((open) => !open)} aria-label="Sıra"><ListMusic size={18} /></button><div className="volume-control"><button className="control-button" onClick={() => setMuted((value) => !value)} aria-label="Ses">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button><input type="range" min="0" max="1" step="0.01" value={muted ? 0 : volume} onChange={(event) => { setVolume(Number(event.target.value)); setMuted(false); }} aria-label="Ses seviyesi" /></div></div>
+        <div className="player-extra"><button className={`control-button ${shuffle ? 'selected' : ''}`} onClick={() => setShuffle((value) => !value)} aria-label="Karışık çalma" aria-pressed={shuffle} title={shuffle ? 'Karışık çalma açık' : 'Karışık çalma kapalı'}><Shuffle size={17} /></button><button className={`control-button ${repeatMode !== 'off' ? 'selected' : ''}`} onClick={cycleRepeatMode} aria-label={`Tekrar: ${repeatMode === 'off' ? 'kapalı' : repeatMode === 'all' ? 'tümü' : 'tek parça'}`} aria-pressed={repeatMode !== 'off'} title={`Tekrar: ${repeatMode === 'off' ? 'kapalı' : repeatMode === 'all' ? 'tümü' : 'tek parça'}`}><Repeat size={17} />{repeatMode === 'one' && <span className="repeat-one-badge">1</span>}</button><button className={`control-button ${lyricsOpen ? 'selected' : ''}`} onClick={() => setLyricsOpen((open) => !open)} aria-label="Şarkı sözleri"><Captions size={18} /></button><button className={`control-button ${queueOpen ? 'selected' : ''}`} onClick={() => setQueueOpen((open) => !open)} aria-label="Sıra"><ListMusic size={18} /></button><div className="volume-control"><button className="control-button" onClick={() => setMuted((value) => !value)} aria-label="Ses">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button><input type="range" min="0" max="1" step="0.01" value={muted ? 0 : volume} onChange={(event) => { setVolume(Number(event.target.value)); setMuted(false); }} aria-label="Ses seviyesi" /></div></div>
       </footer>
 
       {queueOpen && <aside className="queue-panel"><div className="queue-head"><div><span>ŞİMDİ SIRADA</span><strong>{queue.length} parça</strong></div><button className="icon-button" onClick={() => setQueueOpen(false)} aria-label="Kapat"><X size={18} /></button></div>{queue.map((id, index) => { const track = tracks.find((item) => item.id === id); return track ? <button className={`queue-item ${id === currentId ? 'active' : ''}`} key={`${id}-${index}`} onClick={() => playTrack(id, queue)}><span>{id === currentId && playing ? <AudioLines size={16} /> : (index + 1).toString().padStart(2, '0')}</span><div><strong>{track.title}</strong><small>{track.artist}</small></div><Play size={14} /></button> : null; })}{!queue.length && <p className="queue-empty">Bir parça çaldığında sıra burada görünür.</p>}</aside>}
@@ -305,7 +321,7 @@ export default function App() {
       {notice && <div className="toast"><Check size={16} />{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={14} /></button></div>}
       {editingTrack && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingTrackId(null); }}><form className="edit-modal" onSubmit={(event) => { event.preventDefault(); void saveTrackEdit(); }}><header><div><span>PARÇA BİLGİLERİ</span><strong>Düzenle</strong></div><button className="icon-button" type="button" onClick={() => setEditingTrackId(null)} aria-label="Kapat"><X size={18} /></button></header><label>Parça adı<input autoFocus value={editDraft.title} onChange={(event) => setEditDraft((draft) => ({ ...draft, title: event.target.value }))} maxLength={120} /></label><label>Sanatçı<input value={editDraft.artist} onChange={(event) => setEditDraft((draft) => ({ ...draft, artist: event.target.value }))} maxLength={100} /></label><label>Albüm<input value={editDraft.album} onChange={(event) => setEditDraft((draft) => ({ ...draft, album: event.target.value }))} maxLength={100} /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setEditingTrackId(null)}>Vazgeç</button><button type="submit" className="import-button"><Save size={16} /> Kaydet</button></div></form></div>}
       {lyricsOpen && <aside className="lyrics-panel"><div className="lyrics-head"><div><span>ŞARKI SÖZLERİ</span><strong>{currentTrack?.title ?? 'Parça seçilmedi'}</strong></div><div className="lyrics-head-actions"><button className="text-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={15} /> LRC ekle</button><button className="icon-button" onClick={() => setLyricsOpen(false)} aria-label="Sözleri kapat"><X size={18} /></button></div></div><input ref={lyricsInputRef} className="visually-hidden" type="file" accept=".lrc,text/plain" onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachLyrics(file); }} /><div className="lyrics-timing"><span>Zamanlama</span><button onClick={() => void adjustLyrics(-250)}>-0.25s</button><button onClick={() => void adjustLyrics(250)}>+0.25s</button></div><div className="lyrics-lines" ref={lyricsPanelRef}>{parsedLyrics?.lines.length ? parsedLyrics.lines.map((line, index) => <button key={`${line.time}-${index}`} className={`lyric-line ${index === activeLyricIndex ? 'active' : ''}`} data-active={index === activeLyricIndex} onClick={() => { if (audioRef.current) audioRef.current.currentTime = Math.max(0, line.time + (currentTrack?.lyricsOffsetMs ?? 0) / 1000); }}><span>{line.text}</span></button>) : <div className="lyrics-empty"><Captions size={30} /><strong>Bu parça için senkronize söz yok.</strong><span>.lrc dosyanı ekle; aktif satırlar müzikle birlikte vurgulansın.</span><button className="empty-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={16} /> LRC dosyası seç</button></div>}</div></aside>}
-      <audio ref={audioRef} src={sourceUrl || undefined} onTimeUpdate={(event) => { const time = event.currentTarget.currentTime; setCurrentTime(time); const second = Math.floor(time / 5); if (second !== lastSavedSecondRef.current) { lastSavedSecondRef.current = second; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: time }); } }} onLoadedMetadata={(event) => { const audio = event.currentTarget; setDuration(Number.isFinite(audio.duration) ? audio.duration : 0); if (restoreTimeRef.current > 0) { audio.currentTime = Math.min(restoreTimeRef.current, Math.max(0, audio.duration - 0.25)); setCurrentTime(audio.currentTime); restoreTimeRef.current = 0; } }} onPlay={() => { setPlaying(true); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; }} onPause={(event) => { setPlaying(false); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: event.currentTarget.currentTime }); }} onEnded={() => stepTrack(1)} preload="metadata" />
+      <audio ref={audioRef} src={sourceUrl || undefined} onTimeUpdate={(event) => { const time = event.currentTarget.currentTime; setCurrentTime(time); const second = Math.floor(time / 5); if (second !== lastSavedSecondRef.current) { lastSavedSecondRef.current = second; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: time }); } }} onLoadedMetadata={(event) => { const audio = event.currentTarget; setDuration(Number.isFinite(audio.duration) ? audio.duration : 0); if (restoreTimeRef.current > 0) { audio.currentTime = Math.min(restoreTimeRef.current, Math.max(0, audio.duration - 0.25)); setCurrentTime(audio.currentTime); restoreTimeRef.current = 0; } }} onPlay={() => { setPlaying(true); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; }} onPause={(event) => { setPlaying(false); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: event.currentTarget.currentTime }); }} onEnded={() => stepTrack(1, true)} preload="metadata" />
     </div>
   );
 }
