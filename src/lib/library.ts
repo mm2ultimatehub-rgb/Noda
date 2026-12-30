@@ -62,12 +62,13 @@ export async function saveTracks(files: File[]): Promise<MusicTrack[]> {
       request.onsuccess = () => resolve(request.result as MusicTrack[]);
       request.onerror = () => reject(request.error ?? new Error('Mevcut kitaplık okunamadı.'));
     });
+    const knownFiles = new Set(existing.map((track) => [track.artist, track.title, track.size, track.mimeType].join('|')));
     const saved: MusicTrack[] = files.flatMap((file) => {
-      const metadata = inferTrackMetadata(file.name);
-      const { title, artist } = metadata;
+      const { title, artist } = inferTrackMetadata(file.name);
       const mimeType = file.type || 'audio/mpeg';
-      const duplicate = existing.some((track) => track.title === title && track.artist === artist && track.size === file.size && track.mimeType === mimeType);
-      if (duplicate) return [];
+      const fingerprint = [artist, title, file.size, mimeType].join('|');
+      if (knownFiles.has(fingerprint)) return [];
+      knownFiles.add(fingerprint);
       return [{
         id: crypto.randomUUID(),
         title,
