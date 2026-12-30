@@ -11,9 +11,33 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>NODA — Music, in your own space</title>
+    <style>
+      :root { color-scheme: dark; background: #091315; color: #e8f3f1; font-family: 'DM Sans', system-ui, sans-serif; }
+      html, body { min-width: 320px; min-height: 100%; margin: 0; background: #091315; }
+      #root { min-height: 100dvh; background: #091315; }
+      #noda-boot { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+      #noda-boot-card { width: min(100%, 360px); display: grid; justify-items: center; gap: 13px; text-align: center; }
+      #noda-boot-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 13px; background: #a3f0e5; color: #09201f; font: 900 23px/1 'Manrope', sans-serif; }
+      #noda-boot-title { margin: 0; font: 800 18px/1 'Manrope', sans-serif; letter-spacing: .18em; }
+      #noda-boot-note { margin: 0; color: #91a8a5; font-size: 12px; }
+      #noda-boot-indicator { width: 26px; height: 26px; border: 2px solid #294344; border-top-color: #a3f0e5; border-radius: 50%; animation: noda-spin .8s linear infinite; }
+      @keyframes noda-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #noda-boot-indicator { animation-duration: 2s; } }
+      noscript { display: block; max-width: 360px; margin: 18px auto; padding: 16px; color: #e8f3f1; background: #102022; border: 1px solid #294344; border-radius: 12px; font-size: 13px; line-height: 1.6; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="noda-boot" role="status" aria-live="polite">
+        <div id="noda-boot-card">
+          <div id="noda-boot-mark" aria-hidden="true">N</div>
+          <h1 id="noda-boot-title">NODA</h1>
+          <span id="noda-boot-indicator" aria-hidden="true"></span>
+          <p id="noda-boot-note">Müzik alanın hazırlanıyor…</p>
+          <noscript>NODA’nın çalışması için JavaScript etkin olmalıdır. Tarayıcı ayarlarından JavaScript’i açıp sayfayı yenile.</noscript>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
