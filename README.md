@@ -8,6 +8,7 @@ NODA is a mobile-first music library and player. Its foundation prioritizes play
 
 - Import common audio files (MP3, M4A, AAC, WAV, OGG, FLAC and Opus), including drag-and-drop.
 - Persistent local library with duplicate-import checks, favorites, search and removal.
+- Edit track titles, artists and albums; infer artist names from `Artist - Track` filenames.
 - Playback controls: play/pause, previous/next, seeking, volume and a queue panel.
 - Persist the selected track, queue, volume, mute setting and recent playback position.
 - Attach timed `.lrc` lyrics to a track, highlight the current line and adjust sync in 250 ms steps.
