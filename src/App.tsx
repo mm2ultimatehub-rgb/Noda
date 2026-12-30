@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines, Check, ChevronDown, ChevronLeft, Disc3, Heart, Home, Library,
+  AudioLines, Captions, Check, ChevronDown, ChevronLeft, Disc3, Heart, Home, Library,
   ListMusic, LoaderCircle, MoreHorizontal, Music2, Pause, Play, Plus,
   Search, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { formatDuration, formatSize, getTracks, removeTrack, saveTracks, updateTrack, type MusicTrack } from './lib/library';
+import { findActiveLyric, parseLrc } from './lib/lyrics';
+import { loadPlayerState, savePlayerState } from './lib/playerState';
 
 type Page = 'home' | 'discover' | 'library';
 
@@ -12,23 +14,32 @@ export default function App() {
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [page, setPage] = useState<Page>('home');
   const [query, setQuery] = useState('');
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [savedPlayerState] = useState(loadPlayerState);
+  const [currentId, setCurrentId] = useState<string | null>(savedPlayerState.currentTrackId);
   const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(savedPlayerState.currentTime);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.82);
-  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(savedPlayerState.volume);
+  const [muted, setMuted] = useState(savedPlayerState.muted);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState('');
-  const [queue, setQueue] = useState<string[]>([]);
+  const [queue, setQueue] = useState<string[]>(savedPlayerState.queueIds);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lyricsInputRef = useRef<HTMLInputElement>(null);
+  const restoreTimeRef = useRef(savedPlayerState.currentTime);
+  const lastSavedSecondRef = useRef(-1);
+  const lyricsPanelRef = useRef<HTMLDivElement>(null);
 
   const currentTrack = tracks.find((track) => track.id === currentId) ?? null;
-  const sourceUrl = useMemo(() => currentTrack ? URL.createObjectURL(currentTrack.audio) : '', [currentTrack?.id]);
+  const sourceUrl = useMemo(() => currentTrack ? URL.createObjectURL(currentTrack.audio) : '', [currentTrack?.id, currentTrack?.audio]);
+  const parsedLyrics = useMemo(() => currentTrack?.lyricsText ? parseLrc(currentTrack.lyricsText) : null, [currentTrack?.id, currentTrack?.lyricsText]);
+  const activeLyricIndex = parsedLyrics && currentTrack ? findActiveLyric(parsedLyrics.lines, currentTime, currentTrack.lyricsOffsetMs ?? parsedLyrics.offsetMs) : -1;
 
   const refresh = useCallback(async () => {
     try {
@@ -48,6 +59,9 @@ export default function App() {
     audio.volume = muted ? 0 : volume;
   }, [muted, volume]);
   useEffect(() => {
+    savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime });
+  }, [currentId, queue, volume, muted]);
+  useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(''), 3400);
     return () => window.clearTimeout(timeout);
@@ -58,6 +72,26 @@ export default function App() {
       if (playing) void audioRef.current.play().catch(() => setPlaying(false));
     }
   }, [currentId]);
+  useEffect(() => {
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession || !currentTrack) return;
+    mediaSession.metadata = new MediaMetadata({ title: currentTrack.title, artist: currentTrack.artist, album: currentTrack.album });
+    const actions: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ['play', () => { void audioRef.current?.play().catch(() => setNotice('Oynatma başlatılamadı.')); }],
+      ['pause', () => audioRef.current?.pause()],
+      ['previoustrack', () => stepTrack(-1)],
+      ['nexttrack', () => stepTrack(1)],
+      ['seekbackward', (details) => { if (audioRef.current) audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - (details.seekOffset ?? 10)); }],
+      ['seekforward', (details) => { if (audioRef.current) audioRef.current.currentTime = Math.min(audioRef.current.duration || Infinity, audioRef.current.currentTime + (details.seekOffset ?? 10)); }],
+    ];
+    actions.forEach(([action, handler]) => { try { mediaSession.setActionHandler(action, handler); } catch { /* Unsupported action on this device. */ } });
+    return () => actions.forEach(([action]) => { try { mediaSession.setActionHandler(action, null); } catch { /* Ignore unsupported actions. */ } });
+  }, [currentTrack?.id, queue, tracks]);
+  useEffect(() => {
+    if (activeLyricIndex < 0 || !lyricsOpen) return;
+    const active = lyricsPanelRef.current?.querySelector('[data-active="true"]');
+    active?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [activeLyricIndex, lyricsOpen]);
 
   const visibleTracks = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase('tr');
@@ -71,6 +105,8 @@ export default function App() {
     setCurrentId(id);
     setPlaying(true);
     setCurrentTime(0);
+    restoreTimeRef.current = 0;
+    lastSavedSecondRef.current = 0;
   }, [tracks]);
 
   const togglePlayback = () => {
@@ -92,7 +128,7 @@ export default function App() {
     playTrack(list[next], list);
   };
 
-  const importFiles = async (fileList: FileList | null) => {
+  const importFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList?.length) return;
     const files = Array.from(fileList).filter((file) => file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac|opus)$/i.test(file.name));
     if (!files.length) { setNotice('Desteklenen ses dosyası bulunamadı.'); return; }
@@ -109,6 +145,29 @@ export default function App() {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const attachLyrics = async (file: File) => {
+    if (!currentTrack) { setNotice('Önce söz bağlayacağın parçayı seç.'); return; }
+    try {
+      const text = await file.text();
+      const parsed = parseLrc(text);
+      if (!parsed.lines.length) { setNotice('Bu dosyada geçerli zamanlı LRC satırı bulunamadı.'); return; }
+      const updated = { ...currentTrack, lyricsText: text, lyricsOffsetMs: parsed.offsetMs };
+      await updateTrack(updated);
+      setTracks((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setLyricsOpen(true);
+      setNotice(`${parsed.lines.length} söz satırı parçaya bağlandı.`);
+    } catch { setNotice('Söz dosyası okunamadı.'); }
+    finally { if (lyricsInputRef.current) lyricsInputRef.current.value = ''; }
+  };
+
+  const adjustLyrics = async (delta: number) => {
+    if (!currentTrack || !parsedLyrics) return;
+    const baseOffset = currentTrack.lyricsOffsetMs ?? parsedLyrics.offsetMs;
+    const updated = { ...currentTrack, lyricsOffsetMs: baseOffset + delta };
+    setTracks((items) => items.map((item) => item.id === updated.id ? updated : item));
+    try { await updateTrack(updated); } catch { setNotice('Söz zamanlaması kaydedilemedi.'); }
   };
 
   const toggleFavorite = async (track: MusicTrack) => {
@@ -134,7 +193,7 @@ export default function App() {
   ];
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${dragActive ? 'drag-active' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragActive(true); }} onDragLeave={(event) => { if (event.currentTarget === event.target) setDragActive(false); }} onDrop={(event) => { event.preventDefault(); setDragActive(false); void importFiles(Array.from(event.dataTransfer.files)); }}>
       <aside className="sidebar">
         <a className="brand" href="#home" onClick={() => setPage('home')} aria-label="NODA ana ekran">
           <span className="brand-mark">N</span><span className="brand-name">NODA<span className="brand-dot">.</span></span>
@@ -205,13 +264,15 @@ export default function App() {
           <div className="play-controls"><button className="control-button secondary" onClick={() => stepTrack(-1)} aria-label="Önceki parça"><SkipBack size={17} fill="currentColor" /></button><button className="play-main" onClick={togglePlayback} aria-label={playing ? 'Duraklat' : 'Oynat'}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="control-button secondary" onClick={() => stepTrack(1)} aria-label="Sonraki parça"><SkipForward size={17} fill="currentColor" /></button></div>
           <div className="timeline"><span>{formatDuration(currentTime)}</span><input type="range" min="0" max={duration || 1} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={(event) => { if (audioRef.current) audioRef.current.currentTime = Number(event.target.value); }} aria-label="Parça konumu" /><span>{formatDuration(duration)}</span></div>
         </div>
-        <div className="player-extra"><button className={`control-button ${queueOpen ? 'selected' : ''}`} onClick={() => setQueueOpen((open) => !open)} aria-label="Sıra"><ListMusic size={18} /></button><div className="volume-control"><button className="control-button" onClick={() => setMuted((value) => !value)} aria-label="Ses">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button><input type="range" min="0" max="1" step="0.01" value={muted ? 0 : volume} onChange={(event) => { setVolume(Number(event.target.value)); setMuted(false); }} aria-label="Ses seviyesi" /></div></div>
+        <div className="player-extra"><button className={`control-button ${lyricsOpen ? 'selected' : ''}`} onClick={() => setLyricsOpen((open) => !open)} aria-label="Şarkı sözleri"><Captions size={18} /></button><button className={`control-button ${queueOpen ? 'selected' : ''}`} onClick={() => setQueueOpen((open) => !open)} aria-label="Sıra"><ListMusic size={18} /></button><div className="volume-control"><button className="control-button" onClick={() => setMuted((value) => !value)} aria-label="Ses">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button><input type="range" min="0" max="1" step="0.01" value={muted ? 0 : volume} onChange={(event) => { setVolume(Number(event.target.value)); setMuted(false); }} aria-label="Ses seviyesi" /></div></div>
       </footer>
 
       {queueOpen && <aside className="queue-panel"><div className="queue-head"><div><span>ŞİMDİ SIRADA</span><strong>{queue.length} parça</strong></div><button className="icon-button" onClick={() => setQueueOpen(false)} aria-label="Kapat"><X size={18} /></button></div>{queue.map((id, index) => { const track = tracks.find((item) => item.id === id); return track ? <button className={`queue-item ${id === currentId ? 'active' : ''}`} key={`${id}-${index}`} onClick={() => playTrack(id, queue)}><span>{id === currentId && playing ? <AudioLines size={16} /> : (index + 1).toString().padStart(2, '0')}</span><div><strong>{track.title}</strong><small>{track.artist}</small></div><Play size={14} /></button> : null; })}{!queue.length && <p className="queue-empty">Bir parça çaldığında sıra burada görünür.</p>}</aside>}
 
+      {dragActive && <div className="drop-overlay"><div><Plus size={25} /><strong>Müziklerini NODA'ya bırak</strong><span>Ses dosyaları kitaplığına eklenecek.</span></div></div>}
       {notice && <div className="toast"><Check size={16} />{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={14} /></button></div>}
-      <audio ref={audioRef} src={sourceUrl || undefined} onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => stepTrack(1)} preload="metadata" />
+      {lyricsOpen && <aside className="lyrics-panel"><div className="lyrics-head"><div><span>ŞARKI SÖZLERİ</span><strong>{currentTrack?.title ?? 'Parça seçilmedi'}</strong></div><div className="lyrics-head-actions"><button className="text-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={15} /> LRC ekle</button><button className="icon-button" onClick={() => setLyricsOpen(false)} aria-label="Sözleri kapat"><X size={18} /></button></div></div><input ref={lyricsInputRef} className="visually-hidden" type="file" accept=".lrc,text/plain" onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachLyrics(file); }} /><div className="lyrics-timing"><span>Zamanlama</span><button onClick={() => void adjustLyrics(-250)}>-0.25s</button><button onClick={() => void adjustLyrics(250)}>+0.25s</button></div><div className="lyrics-lines" ref={lyricsPanelRef}>{parsedLyrics?.lines.length ? parsedLyrics.lines.map((line, index) => <button key={`${line.time}-${index}`} className={`lyric-line ${index === activeLyricIndex ? 'active' : ''}`} data-active={index === activeLyricIndex} onClick={() => { if (audioRef.current) audioRef.current.currentTime = Math.max(0, line.time + (currentTrack?.lyricsOffsetMs ?? 0) / 1000); }}><span>{line.text}</span></button>) : <div className="lyrics-empty"><Captions size={30} /><strong>Bu parça için senkronize söz yok.</strong><span>.lrc dosyanı ekle; aktif satırlar müzikle birlikte vurgulansın.</span><button className="empty-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={16} /> LRC dosyası seç</button></div>}</div></aside>}
+      <audio ref={audioRef} src={sourceUrl || undefined} onTimeUpdate={(event) => { const time = event.currentTarget.currentTime; setCurrentTime(time); const second = Math.floor(time / 5); if (second !== lastSavedSecondRef.current) { lastSavedSecondRef.current = second; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: time }); } }} onLoadedMetadata={(event) => { const audio = event.currentTarget; setDuration(Number.isFinite(audio.duration) ? audio.duration : 0); if (restoreTimeRef.current > 0) { audio.currentTime = Math.min(restoreTimeRef.current, Math.max(0, audio.duration - 0.25)); setCurrentTime(audio.currentTime); restoreTimeRef.current = 0; } }} onPlay={() => { setPlaying(true); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; }} onPause={() => { setPlaying(false); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; }} onEnded={() => stepTrack(1)} preload="metadata" />
     </div>
   );
 }
