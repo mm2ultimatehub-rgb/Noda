@@ -9,6 +9,6 @@ describe('inferTrackMetadata', () => {
     expect(inferTrackMetadata('Unknown Song.flac')).toEqual({ artist: 'Yerel koleksiyon', title: 'Unknown Song' });
   });
   it('does not produce empty artist or title fields', () => {
-    expect(inferTrackMetadata(' - .mp3')).toEqual({ artist: 'Yerel koleksiyon', title: '- ' });
+    expect(inferTrackMetadata(' - .mp3')).toEqual({ artist: 'Yerel koleksiyon', title: '-' });
   });
 });
