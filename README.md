@@ -10,6 +10,8 @@ NODA is a mobile-first music library and player. Its foundation prioritizes play
 - Persistent local library with duplicate-import checks, favorites, search and removal.
 - Edit track titles, artists and albums; infer artist names from `Artist - Track` filenames.
 - Playback controls: play/pause, previous/next, seeking, volume and a queue panel.
+- Shuffle, repeat-all and repeat-one playback modes, saved between visits.
+- Sort the library by recently added, oldest, title or artist.
 - Persist the selected track, queue, volume, mute setting and recent playback position.
 - Attach timed `.lrc` lyrics to a track, highlight the current line and adjust sync in 250 ms steps.
 - Browser media-session controls where supported by the device/browser.
@@ -43,7 +45,7 @@ NODA does not treat search metadata or short previews as full-length streams. On
 
 ## Next development stages
 
-1. Editable track metadata, cover art and playlist management.
+1. Cover art and playlist management.
 2. Broader lyrics matching and easier LRC association.
 3. Verified, terms-compliant online music discovery and playback providers.
 4. Optional account and sync support with explicit privacy and security rules.
