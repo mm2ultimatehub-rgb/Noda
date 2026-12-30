@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines, Captions, Check, ChevronDown, ChevronLeft, Disc3, Heart, Home, Library,
-  ListMusic, LoaderCircle, MoreHorizontal, Music2, Pause, Pencil, Play, Plus, Save,
+  ListMusic, LoaderCircle, Music2, Pause, Pencil, Play, Plus, Save, Trash2,
   Search, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { formatDuration, formatSize, getTracks, removeTrack, saveTracks, updateTrack, type MusicTrack } from './lib/library';
@@ -242,7 +242,7 @@ export default function App() {
             <div><strong>Senin alanın</strong><span>{tracks.length} parça · cihazında</span></div>
             <span className="storage-live" />
           </div>
-          <div className="sidebar-note">Müziğin sende kalır.<br /><span>NODA · 0.1.0</span></div>
+          <div className="sidebar-note">Müziğin sende kalır.<br /><span>NODA · 0.2.0</span></div>
         </div>
       </aside>
 
@@ -323,7 +323,7 @@ function TrackList({ tracks, currentId, playing, onPlay, onFavorite, onEdit, onD
       <button className="track-index" onClick={() => onPlay(track.id)} aria-label={`${track.title} çal`}>{active && playing ? <AudioLines size={17} /> : <><span className="index-number">{(index + 1).toString().padStart(2, '0')}</span><Play className="index-play" size={15} fill="currentColor" /></>}</button>
       <button className="track-info" onClick={() => onPlay(track.id)}><span className="track-title">{track.title}</span><span className="track-artist">{track.artist}</span></button>
       <span className="track-album">{track.album}</span><span className="track-size">{formatSize(track.size)}</span>
-      <div className="track-actions"><button className="icon-button edit-track" onClick={() => onEdit(track)} aria-label="Parça bilgilerini düzenle" title="Düzenle"><Pencil size={15} /></button><button className={`icon-button ${track.favorite ? 'is-favorite' : ''}`} onClick={() => void onFavorite(track)} aria-label="Favori" title="Favori"><Heart size={16} fill={track.favorite ? 'currentColor' : 'none'} /></button><button className="icon-button delete-track" onClick={() => void onDelete(track)} aria-label="Sil" title="Kitaplıktan sil"><MoreHorizontal size={18} /></button></div>
+      <div className="track-actions"><button className="icon-button edit-track" onClick={() => onEdit(track)} aria-label="Parça bilgilerini düzenle" title="Düzenle"><Pencil size={15} /></button><button className={`icon-button ${track.favorite ? 'is-favorite' : ''}`} onClick={() => void onFavorite(track)} aria-label="Favori" title="Favori"><Heart size={16} fill={track.favorite ? 'currentColor' : 'none'} /></button><button className="icon-button delete-track" onClick={() => void onDelete(track)} aria-label="Sil" title="Kitaplıktan sil"><Trash2 size={16} /></button></div>
     </div>;
   })}</div>;
 }
