@@ -258,7 +258,7 @@ export default function App() {
             <div><strong>Senin alanın</strong><span>{tracks.length} parça · cihazında</span></div>
             <span className="storage-live" />
           </div>
-          <div className="sidebar-note">Müziğin sende kalır.<br /><span>NODA · 0.2.0</span></div>
+          <div className="sidebar-note">Müziğin sende kalır.<br /><span>NODA · 0.3.0</span></div>
         </div>
       </aside>
 
