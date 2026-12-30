@@ -16,6 +16,15 @@ const DB_NAME = 'noda-music-library';
 const DB_VERSION = 1;
 const STORE_NAME = 'tracks';
 
+export function inferTrackMetadata(fileName: string): { title: string; artist: string } {
+  const rawTitle = fileName.replace(/\.[^.]+$/, '').trim() || 'Bilinmeyen parça';
+  const separator = rawTitle.match(/\s+-\s+/);
+  if (!separator || separator.index === undefined) return { title: rawTitle, artist: 'Yerel koleksiyon' };
+  const artist = rawTitle.slice(0, separator.index).trim();
+  const title = rawTitle.slice(separator.index + separator[0].length).trim();
+  return title && artist ? { title, artist } : { title: rawTitle, artist: 'Yerel koleksiyon' };
+}
+
 function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (!('indexedDB' in window)) {
@@ -54,14 +63,15 @@ export async function saveTracks(files: File[]): Promise<MusicTrack[]> {
       request.onerror = () => reject(request.error ?? new Error('Mevcut kitaplık okunamadı.'));
     });
     const saved: MusicTrack[] = files.flatMap((file) => {
-      const title = file.name.replace(/\.[^.]+$/, '') || 'Bilinmeyen parça';
+      const metadata = inferTrackMetadata(file.name);
+      const { title, artist } = metadata;
       const mimeType = file.type || 'audio/mpeg';
-      const duplicate = existing.some((track) => track.title === title && track.size === file.size && track.mimeType === mimeType);
+      const duplicate = existing.some((track) => track.title === title && track.artist === artist && track.size === file.size && track.mimeType === mimeType);
       if (duplicate) return [];
       return [{
         id: crypto.randomUUID(),
         title,
-        artist: 'Yerel koleksiyon',
+        artist,
         album: 'İçe aktarılanlar',
         mimeType,
         size: file.size,
