@@ -38,6 +38,28 @@
         </div>
       </div>
     </div>
+    <script>
+      (() => {
+        const showStartupError = (message) => {
+          const note = document.getElementById('noda-boot-note');
+          if (!note) return;
+          note.textContent = message;
+          const indicator = document.getElementById('noda-boot-indicator');
+          if (indicator) indicator.style.display = 'none';
+        };
+        window.addEventListener('error', (event) => {
+          if (!document.getElementById('noda-boot')) return;
+          showStartupError(event.message || 'Uygulama dosyaları yüklenemedi. Bağlantını kontrol edip sayfayı yenile.');
+        });
+        window.addEventListener('unhandledrejection', (event) => {
+          if (!document.getElementById('noda-boot')) return;
+          const reason = event.reason;
+          showStartupError(reason instanceof Error && reason.message
+            ? reason.message
+            : 'Uygulama başlatılırken beklenmeyen bir hata oluştu.');
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
