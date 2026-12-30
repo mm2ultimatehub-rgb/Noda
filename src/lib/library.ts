@@ -7,6 +7,8 @@ export type MusicTrack = {
   size: number;
   addedAt: number;
   favorite: boolean;
+  lyricsText?: string;
+  lyricsOffsetMs?: number;
   audio: Blob;
 };
 
