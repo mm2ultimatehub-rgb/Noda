@@ -18,6 +18,14 @@ NODA is a mobile-first music library and player. Its foundation prioritizes play
 - Installable PWA shell with cached app resources for offline opening after the first successful load.
 - Responsive desktop, tablet and mobile layouts.
 
+## Publish the web app
+
+In the repository settings, open **Pages** and set **Build and deployment → Source** to **GitHub Actions**. The `.github/workflows/pages.yml` workflow then builds the Vite app and publishes the `dist` output. The project URL is:
+
+`https://mm2ultimatehub-rgb.github.io/Noda/`
+
+After the first deployment, install NODA from the browser's **Install app** / **Add to Home Screen** command. Imported audio stays in that browser profile; it is not synced between devices.
+
 ## Run locally
 
 Requirements: Node.js 20 or newer and npm.
