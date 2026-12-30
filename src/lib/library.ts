@@ -72,24 +72,28 @@ export async function saveTracks(files: File[]): Promise<MusicTrack[]> {
 
 export async function updateTrack(track: MusicTrack): Promise<void> {
   const db = await openLibrary();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put(track);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('Parça güncellenemedi.'));
-  });
-  db.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      transaction.objectStore(STORE_NAME).put(track);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Parça güncellenemedi.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Parça güncellemesi iptal edildi.'));
+    });
+  } finally { db.close(); }
 }
 
 export async function removeTrack(id: string): Promise<void> {
   const db = await openLibrary();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).delete(id);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('Parça silinemedi.'));
-  });
-  db.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      transaction.objectStore(STORE_NAME).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Parça silinemedi.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Parça silme işlemi iptal edildi.'));
+    });
+  } finally { db.close(); }
 }
 
 export function formatDuration(seconds: number): string {
