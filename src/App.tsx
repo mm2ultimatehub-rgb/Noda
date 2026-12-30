@@ -37,13 +37,16 @@ export default function App() {
   const lyricsPanelRef = useRef<HTMLDivElement>(null);
 
   const currentTrack = tracks.find((track) => track.id === currentId) ?? null;
-  const sourceUrl = useMemo(() => currentTrack ? URL.createObjectURL(currentTrack.audio) : '', [currentTrack?.id, currentTrack?.audio]);
+  const [sourceUrl, setSourceUrl] = useState('');
   const parsedLyrics = useMemo(() => currentTrack?.lyricsText ? parseLrc(currentTrack.lyricsText) : null, [currentTrack?.id, currentTrack?.lyricsText]);
   const activeLyricIndex = parsedLyrics && currentTrack ? findActiveLyric(parsedLyrics.lines, currentTime, currentTrack.lyricsOffsetMs ?? parsedLyrics.offsetMs) : -1;
 
   const refresh = useCallback(async () => {
     try {
-      setTracks(await getTracks());
+      const loaded = await getTracks();
+      setTracks(loaded);
+      setCurrentId((id) => id && loaded.some((track) => track.id === id) ? id : null);
+      setQueue((ids) => ids.filter((id) => loaded.some((track) => track.id === id)));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Kitaplık yüklenemedi.');
     } finally {
@@ -52,7 +55,12 @@ export default function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => () => { if (sourceUrl) URL.revokeObjectURL(sourceUrl); }, [sourceUrl]);
+  useEffect(() => {
+    if (!currentTrack) { setSourceUrl(''); return; }
+    const url = URL.createObjectURL(currentTrack.audio);
+    setSourceUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [currentTrack?.id, currentTrack?.audio]);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -74,7 +82,7 @@ export default function App() {
   }, [currentId]);
   useEffect(() => {
     const mediaSession = navigator.mediaSession;
-    if (!mediaSession || !currentTrack) return;
+    if (!mediaSession || !currentTrack || typeof MediaMetadata === 'undefined') return;
     mediaSession.metadata = new MediaMetadata({ title: currentTrack.title, artist: currentTrack.artist, album: currentTrack.album });
     const actions: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       ['play', () => { void audioRef.current?.play().catch(() => setNotice('Oynatma başlatılamadı.')); }],
@@ -107,7 +115,8 @@ export default function App() {
     setCurrentTime(0);
     restoreTimeRef.current = 0;
     lastSavedSecondRef.current = 0;
-  }, [tracks]);
+    savePlayerState({ currentTrackId: id, queueIds: list, volume, muted, currentTime: 0 });
+  }, [tracks, volume, muted]);
 
   const togglePlayback = () => {
     const audio = audioRef.current;
@@ -121,7 +130,7 @@ export default function App() {
   };
 
   const stepTrack = (direction: -1 | 1) => {
-    const list = queue.length ? queue : tracks.map((track) => track.id);
+    const list = (queue.length ? queue : tracks.map((track) => track.id)).filter((id) => tracks.some((track) => track.id === id));
     if (!list.length) return;
     const index = Math.max(0, list.indexOf(currentId ?? ''));
     const next = (index + direction + list.length) % list.length;
