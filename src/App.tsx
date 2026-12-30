@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines, Captions, Check, ChevronDown, ChevronLeft, Disc3, Heart, Home, Library,
-  ListMusic, LoaderCircle, MoreHorizontal, Music2, Pause, Play, Plus,
+  ListMusic, LoaderCircle, MoreHorizontal, Music2, Pause, Pencil, Play, Plus, Save,
   Search, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { formatDuration, formatSize, getTracks, removeTrack, saveTracks, updateTrack, type MusicTrack } from './lib/library';
@@ -29,6 +29,8 @@ export default function App() {
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({ title: '', artist: '', album: '' });
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lyricsInputRef = useRef<HTMLInputElement>(null);
@@ -37,6 +39,7 @@ export default function App() {
   const lyricsPanelRef = useRef<HTMLDivElement>(null);
 
   const currentTrack = tracks.find((track) => track.id === currentId) ?? null;
+  const editingTrack = tracks.find((track) => track.id === editingTrackId) ?? null;
   const [sourceUrl, setSourceUrl] = useState('');
   const parsedLyrics = useMemo(() => currentTrack?.lyricsText ? parseLrc(currentTrack.lyricsText) : null, [currentTrack?.id, currentTrack?.lyricsText]);
   const activeLyricIndex = parsedLyrics && currentTrack ? findActiveLyric(parsedLyrics.lines, currentTime, currentTrack.lyricsOffsetMs ?? parsedLyrics.offsetMs) : -1;
@@ -195,6 +198,24 @@ export default function App() {
     } catch { setNotice('Parça silinemedi.'); }
   };
 
+  const beginEdit = (track: MusicTrack) => {
+    setEditDraft({ title: track.title, artist: track.artist, album: track.album });
+    setEditingTrackId(track.id);
+  };
+
+  const saveTrackEdit = async () => {
+    if (!editingTrack) return;
+    const title = editDraft.title.trim();
+    if (!title) { setNotice('Parça adı boş bırakılamaz.'); return; }
+    const updated = { ...editingTrack, title, artist: editDraft.artist.trim() || 'Bilinmeyen sanatçı', album: editDraft.album.trim() || 'Tekli' };
+    try {
+      await updateTrack(updated);
+      setTracks((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setEditingTrackId(null);
+      setNotice('Parça bilgileri kaydedildi.');
+    } catch { setNotice('Parça bilgileri kaydedilemedi.'); }
+  };
+
   const navItems = [
     { id: 'home' as const, label: 'Ana ekran', icon: Home },
     { id: 'discover' as const, label: 'Favoriler', icon: Heart },
@@ -252,14 +273,14 @@ export default function App() {
             </section>
             <section className="section-block">
               <div className="section-heading"><div><div className="eyebrow">KÜTÜPHANEN</div><h2>Son eklenenler</h2></div><button className="subtle-link" onClick={() => setPage('library')}>Tümünü gör <ChevronLeft className="chevron-right" size={15} /></button></div>
-              <TrackList tracks={tracks.slice(0, 5)} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id)} onFavorite={toggleFavorite} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} />
+              <TrackList tracks={tracks.slice(0, 5)} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id)} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} />
             </section>
             <section className="lower-grid"><div className="mini-panel"><div className="mini-panel-icon"><Heart size={18} /></div><div><span>SEÇTİKLERİN</span><strong>{tracks.filter((track) => track.favorite).length} favori parça</strong><button onClick={() => setPage('discover')}>Favorilere git <ChevronLeft className="chevron-right" size={14} /></button></div></div><div className="mini-panel"><div className="mini-panel-icon"><Sparkles size={18} /></div><div><span>NODA NOTU</span><strong>Her şey kendi ritminde.</strong><small>Yeni özellikler adım adım burada.</small></div></div></section>
           </>}
 
-          {page === 'discover' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> SENİN SEÇİMLERİN</div><div className="section-heading page-heading"><div><h1>Favorilerin<span className="brand-dot">.</span></h1><p>Kalbine yakın parçalar, tek yerde.</p></div><div className="heading-count">{tracks.filter((track) => track.favorite).length} PARÇA</div></div><TrackList tracks={visibleTracks.filter((track) => track.favorite)} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onDelete={deleteSong} loading={loading} emptyAction={() => setPage('library')} emptyLabel="Kitaplığı aç" /></section>}
+          {page === 'discover' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> SENİN SEÇİMLERİN</div><div className="section-heading page-heading"><div><h1>Favorilerin<span className="brand-dot">.</span></h1><p>Kalbine yakın parçalar, tek yerde.</p></div><div className="heading-count">{tracks.filter((track) => track.favorite).length} PARÇA</div></div><TrackList tracks={visibleTracks.filter((track) => track.favorite)} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => setPage('library')} emptyLabel="Kitaplığı aç" /></section>}
 
-          {page === 'library' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> KOLEKSİYONUN</div><div className="section-heading page-heading"><div><h1>Kitaplığım<span className="brand-dot">.</span></h1><p>Eklediğin tüm sesler, çevrimdışı da elinin altında.</p></div><button className="import-button" onClick={() => fileInputRef.current?.click()}><Plus size={17} /><span>İçe aktar</span></button></div><div className="library-summary"><div><strong>{tracks.length.toString().padStart(2, '0')}</strong><span>TOPLAM PARÇA</span></div><div><strong>{tracks.filter((track) => track.favorite).length.toString().padStart(2, '0')}</strong><span>FAVORİ</span></div><div><strong>{formatSize(tracks.reduce((sum, track) => sum + track.size, 0))}</strong><span>SAKLANAN</span></div></div><TrackList tracks={visibleTracks} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} /></section>}
+          {page === 'library' && <section className="library-page"><div className="eyebrow"><span className="eyebrow-line" /> KOLEKSİYONUN</div><div className="section-heading page-heading"><div><h1>Kitaplığım<span className="brand-dot">.</span></h1><p>Eklediğin tüm sesler, çevrimdışı da elinin altında.</p></div><button className="import-button" onClick={() => fileInputRef.current?.click()}><Plus size={17} /><span>İçe aktar</span></button></div><div className="library-summary"><div><strong>{tracks.length.toString().padStart(2, '0')}</strong><span>TOPLAM PARÇA</span></div><div><strong>{tracks.filter((track) => track.favorite).length.toString().padStart(2, '0')}</strong><span>FAVORİ</span></div><div><strong>{formatSize(tracks.reduce((sum, track) => sum + track.size, 0))}</strong><span>SAKLANAN</span></div></div><TrackList tracks={visibleTracks} currentId={currentId} playing={playing} onPlay={(id) => playTrack(id, visibleTracks.map((track) => track.id))} onFavorite={toggleFavorite} onEdit={beginEdit} onDelete={deleteSong} loading={loading} emptyAction={() => fileInputRef.current?.click()} /></section>}
         </div>
       </main>
 
@@ -282,15 +303,16 @@ export default function App() {
 
       {dragActive && <div className="drop-overlay"><div><Plus size={25} /><strong>Müziklerini NODA'ya bırak</strong><span>Ses dosyaları kitaplığına eklenecek.</span></div></div>}
       {notice && <div className="toast"><Check size={16} />{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={14} /></button></div>}
+      {editingTrack && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingTrackId(null); }}><form className="edit-modal" onSubmit={(event) => { event.preventDefault(); void saveTrackEdit(); }}><header><div><span>PARÇA BİLGİLERİ</span><strong>Düzenle</strong></div><button className="icon-button" type="button" onClick={() => setEditingTrackId(null)} aria-label="Kapat"><X size={18} /></button></header><label>Parça adı<input autoFocus value={editDraft.title} onChange={(event) => setEditDraft((draft) => ({ ...draft, title: event.target.value }))} maxLength={120} /></label><label>Sanatçı<input value={editDraft.artist} onChange={(event) => setEditDraft((draft) => ({ ...draft, artist: event.target.value }))} maxLength={100} /></label><label>Albüm<input value={editDraft.album} onChange={(event) => setEditDraft((draft) => ({ ...draft, album: event.target.value }))} maxLength={100} /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setEditingTrackId(null)}>Vazgeç</button><button type="submit" className="import-button"><Save size={16} /> Kaydet</button></div></form></div>}
       {lyricsOpen && <aside className="lyrics-panel"><div className="lyrics-head"><div><span>ŞARKI SÖZLERİ</span><strong>{currentTrack?.title ?? 'Parça seçilmedi'}</strong></div><div className="lyrics-head-actions"><button className="text-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={15} /> LRC ekle</button><button className="icon-button" onClick={() => setLyricsOpen(false)} aria-label="Sözleri kapat"><X size={18} /></button></div></div><input ref={lyricsInputRef} className="visually-hidden" type="file" accept=".lrc,text/plain" onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachLyrics(file); }} /><div className="lyrics-timing"><span>Zamanlama</span><button onClick={() => void adjustLyrics(-250)}>-0.25s</button><button onClick={() => void adjustLyrics(250)}>+0.25s</button></div><div className="lyrics-lines" ref={lyricsPanelRef}>{parsedLyrics?.lines.length ? parsedLyrics.lines.map((line, index) => <button key={`${line.time}-${index}`} className={`lyric-line ${index === activeLyricIndex ? 'active' : ''}`} data-active={index === activeLyricIndex} onClick={() => { if (audioRef.current) audioRef.current.currentTime = Math.max(0, line.time + (currentTrack?.lyricsOffsetMs ?? 0) / 1000); }}><span>{line.text}</span></button>) : <div className="lyrics-empty"><Captions size={30} /><strong>Bu parça için senkronize söz yok.</strong><span>.lrc dosyanı ekle; aktif satırlar müzikle birlikte vurgulansın.</span><button className="empty-action" onClick={() => lyricsInputRef.current?.click()}><Plus size={16} /> LRC dosyası seç</button></div>}</div></aside>}
       <audio ref={audioRef} src={sourceUrl || undefined} onTimeUpdate={(event) => { const time = event.currentTarget.currentTime; setCurrentTime(time); const second = Math.floor(time / 5); if (second !== lastSavedSecondRef.current) { lastSavedSecondRef.current = second; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: time }); } }} onLoadedMetadata={(event) => { const audio = event.currentTarget; setDuration(Number.isFinite(audio.duration) ? audio.duration : 0); if (restoreTimeRef.current > 0) { audio.currentTime = Math.min(restoreTimeRef.current, Math.max(0, audio.duration - 0.25)); setCurrentTime(audio.currentTime); restoreTimeRef.current = 0; } }} onPlay={() => { setPlaying(true); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; }} onPause={(event) => { setPlaying(false); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; savePlayerState({ currentTrackId: currentId, queueIds: queue, volume, muted, currentTime: event.currentTarget.currentTime }); }} onEnded={() => stepTrack(1)} preload="metadata" />
     </div>
   );
 }
 
-function TrackList({ tracks, currentId, playing, onPlay, onFavorite, onDelete, loading, emptyAction, emptyLabel = 'Müzik ekle' }: {
+function TrackList({ tracks, currentId, playing, onPlay, onFavorite, onEdit, onDelete, loading, emptyAction, emptyLabel = 'Müzik ekle' }: {
   tracks: MusicTrack[]; currentId: string | null; playing: boolean; onPlay: (id: string) => void;
-  onFavorite: (track: MusicTrack) => void; onDelete: (track: MusicTrack) => void; loading: boolean;
+  onFavorite: (track: MusicTrack) => void; onEdit: (track: MusicTrack) => void; onDelete: (track: MusicTrack) => void; loading: boolean;
   emptyAction: () => void; emptyLabel?: string;
 }) {
   if (loading) return <div className="empty-state"><LoaderCircle className="spin" size={23} /><span>Kitaplığın hazırlanıyor...</span></div>;
@@ -301,7 +323,7 @@ function TrackList({ tracks, currentId, playing, onPlay, onFavorite, onDelete, l
       <button className="track-index" onClick={() => onPlay(track.id)} aria-label={`${track.title} çal`}>{active && playing ? <AudioLines size={17} /> : <><span className="index-number">{(index + 1).toString().padStart(2, '0')}</span><Play className="index-play" size={15} fill="currentColor" /></>}</button>
       <button className="track-info" onClick={() => onPlay(track.id)}><span className="track-title">{track.title}</span><span className="track-artist">{track.artist}</span></button>
       <span className="track-album">{track.album}</span><span className="track-size">{formatSize(track.size)}</span>
-      <div className="track-actions"><button className={`icon-button ${track.favorite ? 'is-favorite' : ''}`} onClick={() => void onFavorite(track)} aria-label="Favori" title="Favori"><Heart size={16} fill={track.favorite ? 'currentColor' : 'none'} /></button><button className="icon-button delete-track" onClick={() => void onDelete(track)} aria-label="Sil" title="Kitaplıktan sil"><MoreHorizontal size={18} /></button></div>
+      <div className="track-actions"><button className="icon-button edit-track" onClick={() => onEdit(track)} aria-label="Parça bilgilerini düzenle" title="Düzenle"><Pencil size={15} /></button><button className={`icon-button ${track.favorite ? 'is-favorite' : ''}`} onClick={() => void onFavorite(track)} aria-label="Favori" title="Favori"><Heart size={16} fill={track.favorite ? 'currentColor' : 'none'} /></button><button className="icon-button delete-track" onClick={() => void onDelete(track)} aria-label="Sil" title="Kitaplıktan sil"><MoreHorizontal size={18} /></button></div>
     </div>;
   })}</div>;
 }
