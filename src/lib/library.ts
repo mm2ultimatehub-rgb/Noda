@@ -47,27 +47,42 @@ export async function getTracks(): Promise<MusicTrack[]> {
 
 export async function saveTracks(files: File[]): Promise<MusicTrack[]> {
   const db = await openLibrary();
-  const saved: MusicTrack[] = files.map((file) => ({
-    id: crypto.randomUUID(),
-    title: file.name.replace(/\.[^.]+$/, '') || 'Bilinmeyen parça',
-    artist: 'Yerel koleksiyon',
-    album: 'İçe aktarılanlar',
-    mimeType: file.type || 'audio/mpeg',
-    size: file.size,
-    addedAt: Date.now(),
-    favorite: false,
-    audio: file,
-  }));
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    saved.forEach((track) => store.put(track));
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('Dosyalar kaydedilemedi.'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('İçe aktarma iptal edildi.'));
-  });
-  db.close();
-  return saved;
+  try {
+    const existing = await new Promise<MusicTrack[]>((resolve, reject) => {
+      const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+      request.onsuccess = () => resolve(request.result as MusicTrack[]);
+      request.onerror = () => reject(request.error ?? new Error('Mevcut kitaplık okunamadı.'));
+    });
+    const saved: MusicTrack[] = files.flatMap((file) => {
+      const title = file.name.replace(/\.[^.]+$/, '') || 'Bilinmeyen parça';
+      const mimeType = file.type || 'audio/mpeg';
+      const duplicate = existing.some((track) => track.title === title && track.size === file.size && track.mimeType === mimeType);
+      if (duplicate) return [];
+      return [{
+        id: crypto.randomUUID(),
+        title,
+        artist: 'Yerel koleksiyon',
+        album: 'İçe aktarılanlar',
+        mimeType,
+        size: file.size,
+        addedAt: Date.now(),
+        favorite: false,
+        audio: file,
+      }];
+    });
+    if (!saved.length) return [];
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(STORE_NAME);
+      saved.forEach((track) => store.put(track));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Dosyalar kaydedilemedi.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('İçe aktarma iptal edildi.'));
+    });
+    return saved;
+  } finally {
+    db.close();
+  }
 }
 
 export async function updateTrack(track: MusicTrack): Promise<void> {
