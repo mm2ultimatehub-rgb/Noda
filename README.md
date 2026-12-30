@@ -2,16 +2,18 @@
 
 **Music, in your own space.**
 
-NODA is a mobile-first music library and player. The first foundation release focuses on playback that works with files the listener owns: imported audio is stored in the browser's IndexedDB, so it remains available after a refresh and does not get uploaded to a server.
+NODA is a mobile-first music library and player. Its foundation prioritizes playback that works with audio files the listener owns. Imported files stay in the current browser profile in IndexedDB; they are not uploaded to an account or external service.
 
-## Current foundation
+## Working features
 
-- Import common audio files (MP3, M4A, AAC, WAV, OGG, FLAC and Opus).
-- Persist imported audio in IndexedDB.
-- Play, pause, seek, skip tracks and control volume.
-- Search the local library and manage favorites.
-- Keep a playback queue and remove tracks from the library.
-- Responsive layout and installable-app manifest.
+- Import common audio files (MP3, M4A, AAC, WAV, OGG, FLAC and Opus), including drag-and-drop.
+- Persistent local library with duplicate-import checks, favorites, search and removal.
+- Playback controls: play/pause, previous/next, seeking, volume and a queue panel.
+- Persist the selected track, queue, volume, mute setting and recent playback position.
+- Attach timed `.lrc` lyrics to a track, highlight the current line and adjust sync in 250 ms steps.
+- Browser media-session controls where supported by the device/browser.
+- Installable PWA shell with cached app resources for offline opening after the first successful load.
+- Responsive desktop, tablet and mobile layouts.
 
 ## Run locally
 
@@ -26,20 +28,25 @@ npm run dev
 
 ```bash
 npm run typecheck
+npm test
 npm run build
 ```
 
-## Product and playback principles
+GitHub Actions runs all three checks on pushes to `main` and pull requests.
 
-NODA does not pretend that metadata results or short previews are full-length streams. Online discovery and streaming will only be connected to sources whose APIs and playback terms allow the intended use. Local files are stored in the current browser profile; clearing site data or changing browsers/devices can remove that local library. Cloud sync is not enabled in this foundation release.
+## Storage and playback notes
 
-## Roadmap
+NODA's imported audio and track metadata are stored in the current browser profile. Clearing site data, switching browsers or using a different device can remove or hide that library. Playback position and queue preferences are stored locally. The offline shell does not make a newly visited website available offline until its first successful load, and browser background playback varies by platform.
 
-1. Add reliable, terms-compliant online catalog providers.
-2. Add timed lyrics (LRC), lyric offset controls and background playback/PWA behavior where supported by the browser.
-3. Add playlists, queue persistence, richer metadata and cover art.
-4. Add optional account and sync support with explicit privacy and security rules.
+NODA does not treat search metadata or short previews as full-length streams. Online discovery and streaming will only be connected to providers whose APIs and playback terms support the intended use. Cloud accounts and cross-device sync are not enabled in this release.
+
+## Next development stages
+
+1. Editable track metadata, cover art and playlist management.
+2. Broader lyrics matching and easier LRC association.
+3. Verified, terms-compliant online music discovery and playback providers.
+4. Optional account and sync support with explicit privacy and security rules.
 
 ## Tech stack
 
-React, TypeScript, Vite, Lucide icons and IndexedDB. No playback API key is required for the local library.
+React, TypeScript, Vite, IndexedDB, browser Media Session API and a lightweight service worker. No playback API key is required for the local library.
